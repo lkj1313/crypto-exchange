@@ -3,7 +3,7 @@ spring:
     name: crypto-exchange
 
   datasource:
-    url: jdbc:mysql://localhost:3306/crypto_exchange?serverTimezone=UTC&sslMode=DISABLED&allowPublicKeyRetrieval=true&characterEncoding=UTF-8
+    url: jdbc:mysql://localhost:3307/crypto_exchange?serverTimezone=UTC&sslMode=DISABLED&allowPublicKeyRetrieval=true&characterEncoding=UTF-8
     username: exchange
     password: exchange1234
 
