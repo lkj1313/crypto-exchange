@@ -1,0 +1,3 @@
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/crypto_exchange_test?serverTimezone=UTC&sslMode=DISABLED&allowPublicKeyRetrieval=true&characterEncoding=UTF-8
