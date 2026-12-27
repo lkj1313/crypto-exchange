@@ -3,8 +3,10 @@ package com.lkj.crypto_exchange;
 import java.util.TimeZone;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
 @SpringBootApplication
+@ConfigurationPropertiesScan
 public class CryptoExchangeApplication {
 
 	public static void main(String[] args) {
