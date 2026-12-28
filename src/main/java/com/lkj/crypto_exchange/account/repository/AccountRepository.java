@@ -1,0 +1,34 @@
+package com.lkj.crypto_exchange.account.repository;
+
+import com.lkj.crypto_exchange.account.entity.Account;
+import jakarta.persistence.LockModeType;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface AccountRepository extends JpaRepository<Account, Long> {
+
+	List<Account> findAllByUserIdOrderByAssetAsc(Long userId);
+
+	Optional<Account> findByUserIdAndAsset(Long userId, String asset);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select a from Account a where a.userId = :userId and a.asset = :asset")
+	Optional<Account> findByUserIdAndAssetForUpdate(@Param("userId") Long userId, @Param("asset") String asset);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select a from Account a where a.id in :ids order by a.id asc")
+	List<Account> findAllByIdInForUpdateOrderByIdAsc(@Param("ids") Collection<Long> ids);
+
+	@Modifying
+	@Query(
+		value = "INSERT IGNORE INTO accounts (user_id, asset, available, locked) VALUES (:userId, :asset, 0.00000000, 0.00000000)",
+		nativeQuery = true
+	)
+	void insertIgnoreIfAbsent(@Param("userId") Long userId, @Param("asset") String asset);
+}
