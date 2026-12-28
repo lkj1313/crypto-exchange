@@ -16,6 +16,6 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
 	Optional<RefreshToken> findByTokenHashForUpdate(@Param("tokenHash") String tokenHash);
 
 	@Modifying(clearAutomatically = true, flushAutomatically = true)
-	@Query("update RefreshToken r set r.revoked = true where r.familyId = :familyId and r.revoked = false")
-	int revokeAllByFamilyId(@Param("familyId") String familyId);
+	@Query("update RefreshToken r set r.revoked = true where r.userId = :userId and r.familyId = :familyId and r.revoked = false")
+	int revokeAllByUserIdAndFamilyId(@Param("userId") Long userId, @Param("familyId") String familyId);
 }
