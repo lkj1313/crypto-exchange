@@ -17,6 +17,9 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
 
 	Optional<Account> findByUserIdAndAsset(Long userId, String asset);
 
+	@Query("select a.id from Account a where a.userId = :userId and a.asset = :asset")
+	Optional<Long> findIdByUserIdAndAsset(@Param("userId") Long userId, @Param("asset") String asset);
+
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select a from Account a where a.userId = :userId and a.asset = :asset")
 	Optional<Account> findByUserIdAndAssetForUpdate(@Param("userId") Long userId, @Param("asset") String asset);
