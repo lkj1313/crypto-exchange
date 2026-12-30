@@ -29,6 +29,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
@@ -199,6 +200,83 @@ class AccountIntegrationTest {
 		mockMvc.perform(get("/api/v1/accounts"))
 			.andExpect(status().isUnauthorized())
 			.andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+	}
+
+	@Test
+	void getLedgerEntries_returnsHistoryNewestFirst() throws Exception {
+		String token = signupAndLogin("alice@example.com");
+		accountService.deposit(userId("alice@example.com"), Asset.USDT, new BigDecimal("1000"));
+		accountService.lock(userId("alice@example.com"), Asset.USDT, new BigDecimal("300"), 1L);
+
+		getLedgerEntries(token, "USDT", null)
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.entries.length()").value(2))
+			.andExpect(jsonPath("$.entries[0].type").value("ORDER_LOCK"))
+			.andExpect(jsonPath("$.entries[0].deltaAvailable").value("-300.00000000"))
+			.andExpect(jsonPath("$.entries[0].deltaLocked").value("300.00000000"))
+			.andExpect(jsonPath("$.entries[0].createdAt").isNotEmpty())
+			.andExpect(jsonPath("$.entries[1].type").value("DEPOSIT"))
+			.andExpect(jsonPath("$.entries[1].deltaAvailable").value("1000.00000000"))
+			.andExpect(jsonPath("$.entries[1].deltaLocked").value("0.00000000"))
+			.andExpect(jsonPath("$.nextCursor").isEmpty());
+	}
+
+	@Test
+	void getLedgerEntries_withNextCursor_returnsFollowingPage() throws Exception {
+		String token = signupAndLogin("alice@example.com");
+		for (int amount = 1; amount <= 21; amount++) {
+			accountService.deposit(userId("alice@example.com"), Asset.USDT, BigDecimal.valueOf(amount));
+		}
+
+		MvcResult first = getLedgerEntries(token, "USDT", null)
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.entries.length()").value(20))
+			.andExpect(jsonPath("$.entries[0].deltaAvailable").value("21.00000000"))
+			.andExpect(jsonPath("$.nextCursor").isNumber())
+			.andReturn();
+		String nextCursor = objectMapper.readTree(first.getResponse().getContentAsString()).get("nextCursor").toString();
+
+		getLedgerEntries(token, "USDT", nextCursor)
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.entries.length()").value(1))
+			.andExpect(jsonPath("$.entries[0].deltaAvailable").value("1.00000000"))
+			.andExpect(jsonPath("$.nextCursor").isEmpty());
+	}
+
+	@Test
+	void getLedgerEntries_unsupportedAssetInPath_returns400() throws Exception {
+		String token = signupAndLogin("alice@example.com");
+
+		getLedgerEntries(token, "ABC", null)
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+			.andExpect(jsonPath("$.fieldErrors[0].field").value("asset"));
+	}
+
+	@Test
+	void getLedgerEntries_nonNumericCursor_returns400() throws Exception {
+		String token = signupAndLogin("alice@example.com");
+
+		getLedgerEntries(token, "USDT", "abc")
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+			.andExpect(jsonPath("$.fieldErrors[0].field").value("cursor"));
+	}
+
+	@Test
+	void getLedgerEntries_withoutToken_returns401() throws Exception {
+		mockMvc.perform(get("/api/v1/accounts/USDT/ledger-entries"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+	}
+
+	private ResultActions getLedgerEntries(String token, String asset, String cursor) throws Exception {
+		MockHttpServletRequestBuilder request = get("/api/v1/accounts/{asset}/ledger-entries", asset)
+			.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+		if (cursor != null) {
+			request.param("cursor", cursor);
+		}
+		return mockMvc.perform(request);
 	}
 
 	private ResultActions getBalances(String token) throws Exception {

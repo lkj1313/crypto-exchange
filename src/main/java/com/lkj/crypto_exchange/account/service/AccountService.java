@@ -11,14 +11,17 @@ import com.lkj.crypto_exchange.common.error.BusinessException;
 import com.lkj.crypto_exchange.common.error.ErrorCode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -27,6 +30,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @RequiredArgsConstructor
 public class AccountService {
 
+	private static final int LEDGER_PAGE_SIZE = 20;
 	private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(Account.AMOUNT_SCALE, RoundingMode.UNNECESSARY);
 
 	private final AccountRepository accountRepository;
@@ -44,6 +48,26 @@ public class AccountService {
 				? BalanceResult.from(accounts.get(asset))
 				: BalanceResult.empty(asset))
 			.toList();
+	}
+
+	/** cursor보다 오래된 내역을 최근 순으로 조회한다. 첫 조회는 cursor에 null을 넘긴다. */
+	@Transactional(readOnly = true)
+	public LedgerPageResult getLedgerEntries(Long userId, Asset asset, Long cursor) {
+		requireAsset(asset);
+		Optional<Long> accountId = accountRepository.findIdByUserIdAndAsset(userId, asset);
+		if (accountId.isEmpty()) {
+			return new LedgerPageResult(List.of(), null);
+		}
+
+		long before = cursor == null ? Long.MAX_VALUE : cursor;
+		// 다음 페이지가 있는지 알기 위해 하나 더 가져온다.
+		List<LedgerEntry> found = ledgerEntryRepository.findByAccountIdAndIdLessThanOrderByIdDesc(
+			accountId.get(), before, Limit.of(LEDGER_PAGE_SIZE + 1));
+
+		boolean hasNext = found.size() > LEDGER_PAGE_SIZE;
+		List<LedgerEntry> entries = hasNext ? found.subList(0, LEDGER_PAGE_SIZE) : found;
+		Long nextCursor = hasNext ? entries.getLast().getId() : null;
+		return new LedgerPageResult(entries.stream().map(LedgerEntryResult::from).toList(), nextCursor);
 	}
 
 	public BalanceResult deposit(Long userId, Asset asset, BigDecimal amount) {
@@ -278,6 +302,29 @@ public class AccountService {
 		// 아직 계좌가 없는 자산의 잔고. 계좌가 없으므로 accountId는 null이다.
 		static BalanceResult empty(Asset asset) {
 			return new BalanceResult(null, asset, ZERO, ZERO);
+		}
+	}
+
+	/** nextCursor가 null이면 더 볼 내역이 없다는 뜻이다. */
+	public record LedgerPageResult(List<LedgerEntryResult> entries, Long nextCursor) {
+	}
+
+	public record LedgerEntryResult(
+		Long id,
+		LedgerEntryType type,
+		BigDecimal deltaAvailable,
+		BigDecimal deltaLocked,
+		Instant createdAt
+	) {
+
+		static LedgerEntryResult from(LedgerEntry entry) {
+			return new LedgerEntryResult(
+				entry.getId(),
+				entry.getEntryType(),
+				entry.getDeltaAvailable(),
+				entry.getDeltaLocked(),
+				entry.getCreatedAt()
+			);
 		}
 	}
 }

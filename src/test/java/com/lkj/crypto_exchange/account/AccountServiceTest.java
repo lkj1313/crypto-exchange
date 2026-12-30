@@ -13,6 +13,8 @@ import com.lkj.crypto_exchange.account.repository.LedgerEntryRepository;
 import com.lkj.crypto_exchange.account.repository.LedgerSum;
 import com.lkj.crypto_exchange.account.service.AccountService;
 import com.lkj.crypto_exchange.account.service.AccountService.BalanceResult;
+import com.lkj.crypto_exchange.account.service.AccountService.LedgerEntryResult;
+import com.lkj.crypto_exchange.account.service.AccountService.LedgerPageResult;
 import com.lkj.crypto_exchange.account.service.TradeSettlementCommand;
 import com.lkj.crypto_exchange.asset.Asset;
 import com.lkj.crypto_exchange.auth.entity.User;
@@ -300,6 +302,91 @@ class AccountServiceTest {
 			}
 			return failures;
 		}
+	}
+
+	@Test
+	void getLedgerEntries_returnsNewestFirst() {
+		Long userId = createUser("trader@example.com");
+		accountService.deposit(userId, Asset.USDT, new BigDecimal("1000"));
+		accountService.lock(userId, Asset.USDT, new BigDecimal("300"), 1L);
+
+		LedgerPageResult page = accountService.getLedgerEntries(userId, Asset.USDT, null);
+
+		assertThat(page.nextCursor()).isNull();
+		assertThat(page.entries()).extracting(LedgerEntryResult::type)
+			.containsExactly(LedgerEntryType.ORDER_LOCK, LedgerEntryType.DEPOSIT);
+		LedgerEntryResult lock = page.entries().getFirst();
+		assertThat(lock.deltaAvailable()).isEqualByComparingTo("-300");
+		assertThat(lock.deltaLocked()).isEqualByComparingTo("300");
+		assertThat(lock.createdAt()).isNotNull();
+	}
+
+	@Test
+	void getLedgerEntries_newEntryWhileReading_doesNotRepeatOrSkip() {
+		Long userId = createUser("trader@example.com");
+		depositOneToN(userId, 45);
+
+		LedgerPageResult first = accountService.getLedgerEntries(userId, Asset.USDT, null);
+		accountService.deposit(userId, Asset.USDT, new BigDecimal("999"));
+		LedgerPageResult second = accountService.getLedgerEntries(userId, Asset.USDT, first.nextCursor());
+		LedgerPageResult third = accountService.getLedgerEntries(userId, Asset.USDT, second.nextCursor());
+
+		assertThat(amounts(first)).containsExactlyElementsOf(descending(45, 26));
+		assertThat(amounts(second)).containsExactlyElementsOf(descending(25, 6));
+		assertThat(amounts(third)).containsExactlyElementsOf(descending(5, 1));
+		assertThat(third.nextCursor()).isNull();
+	}
+
+	@Test
+	void getLedgerEntries_exactlyOnePage_hasNoNextCursor() {
+		Long userId = createUser("trader@example.com");
+		depositOneToN(userId, 20);
+
+		LedgerPageResult page = accountService.getLedgerEntries(userId, Asset.USDT, null);
+
+		assertThat(page.entries()).hasSize(20);
+		assertThat(page.nextCursor()).isNull();
+	}
+
+	@Test
+	void getLedgerEntries_returnsOnlyOwnEntriesOfThatAsset() {
+		Long aliceId = createUser("alice@example.com");
+		Long bobId = createUser("bob@example.com");
+		accountService.deposit(aliceId, Asset.USDT, new BigDecimal("1"));
+		accountService.deposit(aliceId, Asset.BTC, new BigDecimal("2"));
+		accountService.deposit(bobId, Asset.USDT, new BigDecimal("3"));
+
+		assertThat(amounts(accountService.getLedgerEntries(aliceId, Asset.USDT, null))).containsExactly(1);
+		assertThat(amounts(accountService.getLedgerEntries(aliceId, Asset.USDT, Long.MAX_VALUE))).containsExactly(1);
+	}
+
+	@Test
+	void getLedgerEntries_withoutAccount_returnsEmptyAndCreatesNoAccount() {
+		Long userId = createUser("trader@example.com");
+
+		LedgerPageResult page = accountService.getLedgerEntries(userId, Asset.USDT, null);
+
+		assertThat(page.entries()).isEmpty();
+		assertThat(page.nextCursor()).isNull();
+		assertThat(accountRepository.count()).isZero();
+	}
+
+	private void depositOneToN(Long userId, int n) {
+		for (int amount = 1; amount <= n; amount++) {
+			accountService.deposit(userId, Asset.USDT, BigDecimal.valueOf(amount));
+		}
+	}
+
+	private List<Integer> amounts(LedgerPageResult page) {
+		return page.entries().stream().map(entry -> entry.deltaAvailable().intValueExact()).toList();
+	}
+
+	private List<Integer> descending(int from, int to) {
+		List<Integer> numbers = new ArrayList<>();
+		for (int number = from; number >= to; number--) {
+			numbers.add(number);
+		}
+		return numbers;
 	}
 
 	private Long createUser(String email) {

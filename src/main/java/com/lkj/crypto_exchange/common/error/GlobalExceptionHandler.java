@@ -7,6 +7,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @Slf4j
 @RestControllerAdvice
@@ -31,6 +32,16 @@ public class GlobalExceptionHandler {
 		return ResponseEntity
 			.status(ErrorCode.INVALID_INPUT.getStatus())
 			.body(ErrorResponse.of(ErrorCode.INVALID_INPUT, fieldErrors));
+	}
+
+	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
+	public ResponseEntity<ErrorResponse> handleTypeMismatchException(MethodArgumentTypeMismatchException e) {
+		return ResponseEntity
+			.status(ErrorCode.INVALID_INPUT.getStatus())
+			.body(ErrorResponse.of(
+				ErrorCode.INVALID_INPUT,
+				List.of(new ErrorResponse.FieldErrorDetail(e.getName(), "지원하지 않는 값입니다."))
+			));
 	}
 
 	@ExceptionHandler(HttpMessageNotReadableException.class)
