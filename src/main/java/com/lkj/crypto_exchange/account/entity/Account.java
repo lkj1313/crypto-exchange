@@ -1,16 +1,18 @@
 package com.lkj.crypto_exchange.account.entity;
 
+import com.lkj.crypto_exchange.asset.Asset;
 import com.lkj.crypto_exchange.common.error.BusinessException;
 import com.lkj.crypto_exchange.common.error.ErrorCode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.Locale;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -31,8 +33,9 @@ public class Account {
 	@Column(name = "user_id", nullable = false)
 	private Long userId;
 
+	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 16)
-	private String asset;
+	private Asset asset;
 
 	@Column(nullable = false, precision = 24, scale = 8)
 	private BigDecimal available;
@@ -40,15 +43,15 @@ public class Account {
 	@Column(nullable = false, precision = 24, scale = 8)
 	private BigDecimal locked;
 
-	private Account(Long userId, String asset, BigDecimal available, BigDecimal locked) {
+	private Account(Long userId, Asset asset, BigDecimal available, BigDecimal locked) {
 		this.userId = userId;
 		this.asset = asset;
 		this.available = available;
 		this.locked = locked;
 	}
 
-	public static Account open(Long userId, String asset) {
-		return new Account(userId, asset.trim().toUpperCase(Locale.ROOT), ZERO, ZERO);
+	public static Account open(Long userId, Asset asset) {
+		return new Account(userId, asset, ZERO, ZERO);
 	}
 
 	public void deposit(BigDecimal amount) {

@@ -1,6 +1,7 @@
 package com.lkj.crypto_exchange.account.repository;
 
 import com.lkj.crypto_exchange.account.entity.Account;
+import com.lkj.crypto_exchange.asset.Asset;
 import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
@@ -15,14 +16,14 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
 
 	List<Account> findAllByUserIdOrderByAssetAsc(Long userId);
 
-	Optional<Account> findByUserIdAndAsset(Long userId, String asset);
+	Optional<Account> findByUserIdAndAsset(Long userId, Asset asset);
 
 	@Query("select a.id from Account a where a.userId = :userId and a.asset = :asset")
-	Optional<Long> findIdByUserIdAndAsset(@Param("userId") Long userId, @Param("asset") String asset);
+	Optional<Long> findIdByUserIdAndAsset(@Param("userId") Long userId, @Param("asset") Asset asset);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select a from Account a where a.userId = :userId and a.asset = :asset")
-	Optional<Account> findByUserIdAndAssetForUpdate(@Param("userId") Long userId, @Param("asset") String asset);
+	Optional<Account> findByUserIdAndAssetForUpdate(@Param("userId") Long userId, @Param("asset") Asset asset);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select a from Account a where a.id in :ids order by a.id asc")

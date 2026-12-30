@@ -14,6 +14,7 @@ import com.lkj.crypto_exchange.account.repository.LedgerSum;
 import com.lkj.crypto_exchange.account.service.AccountService;
 import com.lkj.crypto_exchange.account.service.AccountService.BalanceResult;
 import com.lkj.crypto_exchange.account.service.TradeSettlementCommand;
+import com.lkj.crypto_exchange.asset.Asset;
 import com.lkj.crypto_exchange.auth.entity.User;
 import com.lkj.crypto_exchange.auth.repository.RefreshTokenRepository;
 import com.lkj.crypto_exchange.auth.repository.UserRepository;
@@ -69,9 +70,9 @@ class AccountServiceTest {
 	void deposit_increasesAvailableAndRecordsLedger() {
 		Long userId = createUser("trader@example.com");
 
-		BalanceResult result = accountService.deposit(userId, "USDT", new BigDecimal("100"));
+		BalanceResult result = accountService.deposit(userId, Asset.USDT, new BigDecimal("100"));
 
-		assertThat(result.asset()).isEqualTo("USDT");
+		assertThat(result.asset()).isEqualTo(Asset.USDT);
 		assertThat(result.available()).isEqualByComparingTo("100");
 		assertThat(result.locked()).isEqualByComparingTo("0");
 
@@ -88,8 +89,8 @@ class AccountServiceTest {
 	void deposit_twice_accumulatesInSameAccountAndMatchesLedgerSum() {
 		Long userId = createUser("trader@example.com");
 
-		BalanceResult first = accountService.deposit(userId, "USDT", new BigDecimal("100"));
-		BalanceResult second = accountService.deposit(userId, "USDT", new BigDecimal("50.5"));
+		BalanceResult first = accountService.deposit(userId, Asset.USDT, new BigDecimal("100"));
+		BalanceResult second = accountService.deposit(userId, Asset.USDT, new BigDecimal("50.5"));
 
 		assertThat(second.accountId()).isEqualTo(first.accountId());
 		assertThat(second.available()).isEqualByComparingTo("150.5");
@@ -102,9 +103,9 @@ class AccountServiceTest {
 	@Test
 	void lock_movesAvailableToLockedAndRecordsLedger() {
 		Long userId = createUser("trader@example.com");
-		accountService.deposit(userId, "USDT", new BigDecimal("100"));
+		accountService.deposit(userId, Asset.USDT, new BigDecimal("100"));
 
-		BalanceResult result = accountService.lock(userId, "USDT", new BigDecimal("60"), 1L);
+		BalanceResult result = accountService.lock(userId, Asset.USDT, new BigDecimal("60"), 1L);
 
 		assertThat(result.available()).isEqualByComparingTo("40");
 		assertThat(result.locked()).isEqualByComparingTo("60");
@@ -120,14 +121,14 @@ class AccountServiceTest {
 	@Test
 	void lock_moreThanAvailable_isRejectedAndLeavesBalanceAndLedgerUnchanged() {
 		Long userId = createUser("trader@example.com");
-		accountService.deposit(userId, "USDT", new BigDecimal("100"));
-		accountService.lock(userId, "USDT", new BigDecimal("60"), 1L);
+		accountService.deposit(userId, Asset.USDT, new BigDecimal("100"));
+		accountService.lock(userId, Asset.USDT, new BigDecimal("60"), 1L);
 
-		assertThatThrownBy(() -> accountService.lock(userId, "USDT", new BigDecimal("60"), 2L))
+		assertThatThrownBy(() -> accountService.lock(userId, Asset.USDT, new BigDecimal("60"), 2L))
 			.isInstanceOfSatisfying(BusinessException.class,
 				e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INSUFFICIENT_BALANCE));
 
-		Account account = accountRepository.findByUserIdAndAsset(userId, "USDT").orElseThrow();
+		Account account = accountRepository.findByUserIdAndAsset(userId, Asset.USDT).orElseThrow();
 		assertThat(account.getAvailable()).isEqualByComparingTo("40");
 		assertThat(account.getLocked()).isEqualByComparingTo("60");
 		assertThat(ledgerEntryRepository.findAllByAccountIdOrderByIdDesc(account.getId())).hasSize(2);
@@ -136,10 +137,10 @@ class AccountServiceTest {
 	@Test
 	void unlock_returnsLockedToAvailableAndMatchesLedgerSum() {
 		Long userId = createUser("trader@example.com");
-		accountService.deposit(userId, "USDT", new BigDecimal("100"));
-		accountService.lock(userId, "USDT", new BigDecimal("60"), 1L);
+		accountService.deposit(userId, Asset.USDT, new BigDecimal("100"));
+		accountService.lock(userId, Asset.USDT, new BigDecimal("60"), 1L);
 
-		BalanceResult result = accountService.unlock(userId, "USDT", new BigDecimal("60"), 1L);
+		BalanceResult result = accountService.unlock(userId, Asset.USDT, new BigDecimal("60"), 1L);
 
 		assertThat(result.available()).isEqualByComparingTo("100");
 		assertThat(result.locked()).isEqualByComparingTo("0");
@@ -153,15 +154,15 @@ class AccountServiceTest {
 	void settleTrade_belowOrderPrice_swapsAssetsAndRefundsDifference() {
 		Long buyerId = createUser("buyer@example.com");
 		Long sellerId = createUser("seller@example.com");
-		depositAndLock(buyerId, "USDT", "100", 1L);
-		depositAndLock(sellerId, "BTC", "1", 2L);
+		depositAndLock(buyerId, Asset.USDT, "100", 1L);
+		depositAndLock(sellerId, Asset.BTC, "1", 2L);
 
 		accountService.settleTrade(trade(10L, buyerId, sellerId, "95", "100", "1"));
 
-		assertBalance(buyerId, "USDT", "5", "0");
-		assertBalance(buyerId, "BTC", "1", "0");
-		assertBalance(sellerId, "USDT", "95", "0");
-		assertBalance(sellerId, "BTC", "0", "0");
+		assertBalance(buyerId, Asset.USDT, "5", "0");
+		assertBalance(buyerId, Asset.BTC, "1", "0");
+		assertBalance(sellerId, Asset.USDT, "95", "0");
+		assertBalance(sellerId, Asset.BTC, "0", "0");
 		assertThat(tradeEntries(10L)).extracting(LedgerEntry::getEntryType)
 			.containsExactlyInAnyOrder(
 				LedgerEntryType.TRADE_SETTLE,
@@ -176,13 +177,13 @@ class AccountServiceTest {
 	void settleTrade_atOrderPrice_recordsNoRefund() {
 		Long buyerId = createUser("buyer@example.com");
 		Long sellerId = createUser("seller@example.com");
-		depositAndLock(buyerId, "USDT", "100", 1L);
-		depositAndLock(sellerId, "BTC", "1", 2L);
+		depositAndLock(buyerId, Asset.USDT, "100", 1L);
+		depositAndLock(sellerId, Asset.BTC, "1", 2L);
 
 		accountService.settleTrade(trade(10L, buyerId, sellerId, "100", "100", "1"));
 
-		assertBalance(buyerId, "USDT", "0", "0");
-		assertBalance(sellerId, "USDT", "100", "0");
+		assertBalance(buyerId, Asset.USDT, "0", "0");
+		assertBalance(sellerId, Asset.USDT, "100", "0");
 		assertThat(tradeEntries(10L)).hasSize(4)
 			.extracting(LedgerEntry::getEntryType)
 			.containsOnly(LedgerEntryType.TRADE_SETTLE);
@@ -192,16 +193,16 @@ class AccountServiceTest {
 	void settleTrade_whenSellerAssetIsNotLocked_rollsBackEverything() {
 		Long buyerId = createUser("buyer@example.com");
 		Long sellerId = createUser("seller@example.com");
-		depositAndLock(buyerId, "USDT", "100", 1L);
-		accountService.deposit(sellerId, "BTC", new BigDecimal("1"));
+		depositAndLock(buyerId, Asset.USDT, "100", 1L);
+		accountService.deposit(sellerId, Asset.BTC, new BigDecimal("1"));
 
 		assertThatThrownBy(() -> accountService.settleTrade(trade(10L, buyerId, sellerId, "95", "100", "1")))
 			.isInstanceOf(IllegalStateException.class);
 
-		assertBalance(buyerId, "USDT", "0", "100");
-		assertBalance(buyerId, "BTC", "0", "0");
-		assertBalance(sellerId, "USDT", "0", "0");
-		assertBalance(sellerId, "BTC", "1", "0");
+		assertBalance(buyerId, Asset.USDT, "0", "100");
+		assertBalance(buyerId, Asset.BTC, "0", "0");
+		assertBalance(sellerId, Asset.USDT, "0", "0");
+		assertBalance(sellerId, Asset.BTC, "1", "0");
 		assertThat(tradeEntries(10L)).isEmpty();
 	}
 
@@ -209,17 +210,17 @@ class AccountServiceTest {
 	void settleTrade_sameTradeTwice_isAppliedOnlyOnce() {
 		Long buyerId = createUser("buyer@example.com");
 		Long sellerId = createUser("seller@example.com");
-		depositAndLock(buyerId, "USDT", "200", 1L);
-		depositAndLock(sellerId, "BTC", "2", 2L);
+		depositAndLock(buyerId, Asset.USDT, "200", 1L);
+		depositAndLock(sellerId, Asset.BTC, "2", 2L);
 		TradeSettlementCommand command = trade(10L, buyerId, sellerId, "100", "100", "1");
 
 		accountService.settleTrade(command);
 		Throwable secondAttempt = catchThrowable(() -> accountService.settleTrade(command));
 
-		assertBalance(buyerId, "USDT", "0", "100");
-		assertBalance(buyerId, "BTC", "1", "0");
-		assertBalance(sellerId, "USDT", "100", "0");
-		assertBalance(sellerId, "BTC", "0", "1");
+		assertBalance(buyerId, Asset.USDT, "0", "100");
+		assertBalance(buyerId, Asset.BTC, "1", "0");
+		assertBalance(sellerId, Asset.USDT, "100", "0");
+		assertBalance(sellerId, Asset.BTC, "0", "1");
 		assertThat(tradeEntries(10L)).hasSize(4);
 		assertThat(secondAttempt).isInstanceOf(DataIntegrityViolationException.class);
 	}
@@ -227,16 +228,16 @@ class AccountServiceTest {
 	@Test
 	void lock_concurrently_neverLocksMoreThanAvailable() throws Exception {
 		Long userId = createUser("trader@example.com");
-		accountService.deposit(userId, "USDT", new BigDecimal("100"));
+		accountService.deposit(userId, Asset.USDT, new BigDecimal("100"));
 
 		List<Runnable> orders = new ArrayList<>();
 		for (long orderId = 1; orderId <= 10; orderId++) {
 			long id = orderId;
-			orders.add(() -> accountService.lock(userId, "USDT", new BigDecimal("30"), id));
+			orders.add(() -> accountService.lock(userId, Asset.USDT, new BigDecimal("30"), id));
 		}
 		List<Throwable> failures = runConcurrently(orders);
 
-		assertBalance(userId, "USDT", "10", "90");
+		assertBalance(userId, Asset.USDT, "10", "90");
 		assertThat(failures).hasSize(7).allSatisfy(failure ->
 			assertThat(failure).isInstanceOfSatisfying(BusinessException.class,
 				e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.INSUFFICIENT_BALANCE)));
@@ -247,20 +248,20 @@ class AccountServiceTest {
 		Long userId = createUser("trader@example.com");
 
 		List<Throwable> failures = runConcurrently(Collections.nCopies(10,
-			() -> accountService.deposit(userId, "USDT", new BigDecimal("10"))));
+			() -> accountService.deposit(userId, Asset.USDT, new BigDecimal("10"))));
 
 		assertThat(failures).isEmpty();
-		assertBalance(userId, "USDT", "100", "0");
+		assertBalance(userId, Asset.USDT, "100", "0");
 	}
 
 	@Test
 	void settleTrade_concurrentlyInOppositeDirections_completesWithoutDeadlock() throws Exception {
 		Long aliceId = createUser("alice@example.com");
 		Long bobId = createUser("bob@example.com");
-		depositAndLock(aliceId, "USDT", "100", 1L);
-		depositAndLock(aliceId, "BTC", "10", 2L);
-		depositAndLock(bobId, "USDT", "100", 3L);
-		depositAndLock(bobId, "BTC", "10", 4L);
+		depositAndLock(aliceId, Asset.USDT, "100", 1L);
+		depositAndLock(aliceId, Asset.BTC, "10", 2L);
+		depositAndLock(bobId, Asset.USDT, "100", 3L);
+		depositAndLock(bobId, Asset.BTC, "10", 4L);
 
 		List<Runnable> trades = new ArrayList<>();
 		for (long i = 1; i <= 10; i++) {
@@ -272,10 +273,10 @@ class AccountServiceTest {
 		List<Throwable> failures = runConcurrently(trades);
 
 		assertThat(failures).isEmpty();
-		assertBalance(aliceId, "USDT", "100", "0");
-		assertBalance(aliceId, "BTC", "10", "0");
-		assertBalance(bobId, "USDT", "100", "0");
-		assertBalance(bobId, "BTC", "10", "0");
+		assertBalance(aliceId, Asset.USDT, "100", "0");
+		assertBalance(aliceId, Asset.BTC, "10", "0");
+		assertBalance(bobId, Asset.USDT, "100", "0");
+		assertBalance(bobId, Asset.BTC, "10", "0");
 	}
 
 	private List<Throwable> runConcurrently(List<Runnable> tasks) throws Exception {
@@ -305,7 +306,7 @@ class AccountServiceTest {
 		return userRepository.save(User.create(email, "hash")).getId();
 	}
 
-	private void depositAndLock(Long userId, String asset, String amount, Long orderId) {
+	private void depositAndLock(Long userId, Asset asset, String amount, Long orderId) {
 		accountService.deposit(userId, asset, new BigDecimal(amount));
 		accountService.lock(userId, asset, new BigDecimal(amount), orderId);
 	}
@@ -322,8 +323,8 @@ class AccountServiceTest {
 			tradeId,
 			buyerId,
 			sellerId,
-			"BTC",
-			"USDT",
+			Asset.BTC,
+			Asset.USDT,
 			new BigDecimal(tradePrice),
 			new BigDecimal(buyerOrderPrice),
 			new BigDecimal(quantity)
@@ -336,7 +337,7 @@ class AccountServiceTest {
 			.toList();
 	}
 
-	private void assertBalance(Long userId, String asset, String available, String locked) {
+	private void assertBalance(Long userId, Asset asset, String available, String locked) {
 		Account account = accountRepository.findByUserIdAndAsset(userId, asset).orElseThrow();
 		assertThat(account.getAvailable()).isEqualByComparingTo(available);
 		assertThat(account.getLocked()).isEqualByComparingTo(locked);

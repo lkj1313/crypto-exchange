@@ -6,13 +6,13 @@ import com.lkj.crypto_exchange.account.entity.LedgerEntryType;
 import com.lkj.crypto_exchange.account.entity.LedgerRefType;
 import com.lkj.crypto_exchange.account.repository.AccountRepository;
 import com.lkj.crypto_exchange.account.repository.LedgerEntryRepository;
+import com.lkj.crypto_exchange.asset.Asset;
 import com.lkj.crypto_exchange.common.error.BusinessException;
 import com.lkj.crypto_exchange.common.error.ErrorCode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
@@ -33,17 +33,17 @@ public class AccountService {
 	private final AccountProvisioner accountProvisioner;
 	private final TransactionTemplate transactionTemplate;
 
-	public BalanceResult deposit(Long userId, String asset, BigDecimal amount) {
+	public BalanceResult deposit(Long userId, Asset asset, BigDecimal amount) {
 		if (userId == null) {
 			throw new BusinessException(ErrorCode.INVALID_INPUT, "사용자 ID가 필요합니다.");
 		}
-		String normalizedAsset = normalizeAsset(asset);
+		requireAsset(asset);
 		BigDecimal normalizedAmount = normalizePositiveAmount(amount);
 
-		Long accountId = ensureAccountId(userId, normalizedAsset);
+		Long accountId = ensureAccountId(userId, asset);
 
 		return Objects.requireNonNull(transactionTemplate.execute(status -> {
-			Account account = accountRepository.findByUserIdAndAssetForUpdate(userId, normalizedAsset)
+			Account account = accountRepository.findByUserIdAndAssetForUpdate(userId, asset)
 				.orElseThrow(() -> new IllegalStateException("확보된 계좌를 찾을 수 없습니다. accountId=" + accountId));
 
 			account.deposit(normalizedAmount);
@@ -60,12 +60,12 @@ public class AccountService {
 	}
 
 	@Transactional
-	public BalanceResult lock(Long userId, String asset, BigDecimal amount, Long orderId) {
+	public BalanceResult lock(Long userId, Asset asset, BigDecimal amount, Long orderId) {
 		requireUserAndOrderId(userId, orderId);
-		String normalizedAsset = normalizeAsset(asset);
+		requireAsset(asset);
 		BigDecimal normalizedAmount = normalizePositiveAmount(amount);
 
-		Account account = accountRepository.findByUserIdAndAssetForUpdate(userId, normalizedAsset)
+		Account account = accountRepository.findByUserIdAndAssetForUpdate(userId, asset)
 			.orElseThrow(() -> new BusinessException(ErrorCode.INSUFFICIENT_BALANCE));
 
 		account.lock(normalizedAmount);
@@ -81,14 +81,14 @@ public class AccountService {
 	}
 
 	@Transactional
-	public BalanceResult unlock(Long userId, String asset, BigDecimal amount, Long orderId) {
+	public BalanceResult unlock(Long userId, Asset asset, BigDecimal amount, Long orderId) {
 		requireUserAndOrderId(userId, orderId);
-		String normalizedAsset = normalizeAsset(asset);
+		requireAsset(asset);
 		BigDecimal normalizedAmount = normalizePositiveAmount(amount);
 
-		Account account = accountRepository.findByUserIdAndAssetForUpdate(userId, normalizedAsset)
+		Account account = accountRepository.findByUserIdAndAssetForUpdate(userId, asset)
 			.orElseThrow(() -> new IllegalStateException(
-				"동결 해제할 계좌가 존재하지 않습니다. userId=" + userId + ", asset=" + normalizedAsset
+				"동결 해제할 계좌가 존재하지 않습니다. userId=" + userId + ", asset=" + asset
 			));
 
 		account.unlock(normalizedAmount);
@@ -117,9 +117,11 @@ public class AccountService {
 			throw new BusinessException(ErrorCode.INVALID_INPUT, "매수자와 매도자는 동일할 수 없습니다.");
 		}
 
-		String baseAsset = normalizeAsset(command.baseAsset());
-		String quoteAsset = normalizeAsset(command.quoteAsset());
-		if (baseAsset.equals(quoteAsset)) {
+		Asset baseAsset = command.baseAsset();
+		Asset quoteAsset = command.quoteAsset();
+		requireAsset(baseAsset);
+		requireAsset(quoteAsset);
+		if (baseAsset == quoteAsset) {
 			throw new BusinessException(ErrorCode.INVALID_INPUT, "기준 자산과 결제 자산은 서로 달라야 합니다.");
 		}
 
@@ -227,20 +229,15 @@ public class AccountService {
 		}
 	}
 
-	private Long ensureAccountId(Long userId, String normalizedAsset) {
-		return accountRepository.findIdByUserIdAndAsset(userId, normalizedAsset)
-			.orElseGet(() -> accountProvisioner.createIfAbsentAndGetId(userId, normalizedAsset));
+	private Long ensureAccountId(Long userId, Asset asset) {
+		return accountRepository.findIdByUserIdAndAsset(userId, asset)
+			.orElseGet(() -> accountProvisioner.createIfAbsentAndGetId(userId, asset));
 	}
 
-	private String normalizeAsset(String asset) {
-		if (asset == null || asset.isBlank()) {
-			throw new BusinessException(ErrorCode.INVALID_INPUT, "자산 코드는 비어 있을 수 없습니다.");
+	private void requireAsset(Asset asset) {
+		if (asset == null) {
+			throw new BusinessException(ErrorCode.INVALID_INPUT, "자산이 필요합니다.");
 		}
-		String normalized = asset.trim().toUpperCase(Locale.ROOT);
-		if (normalized.length() > 16 || !normalized.matches("^[A-Z0-9]+$")) {
-			throw new BusinessException(ErrorCode.INVALID_INPUT, "자산 코드는 1~16자의 영문 대문자 또는 숫자여야 합니다.");
-		}
-		return normalized;
 	}
 
 	private BigDecimal normalizePositiveAmount(BigDecimal amount) {
@@ -254,7 +251,7 @@ public class AccountService {
 		return stripped.setScale(Account.AMOUNT_SCALE, RoundingMode.UNNECESSARY);
 	}
 
-	public record BalanceResult(Long accountId, String asset, BigDecimal available, BigDecimal locked) {
+	public record BalanceResult(Long accountId, Asset asset, BigDecimal available, BigDecimal locked) {
 
 		static BalanceResult from(Account account) {
 			return new BalanceResult(
