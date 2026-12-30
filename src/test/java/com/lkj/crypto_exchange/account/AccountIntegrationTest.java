@@ -1,6 +1,7 @@
 package com.lkj.crypto_exchange.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -8,12 +9,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.lkj.crypto_exchange.account.entity.Account;
 import com.lkj.crypto_exchange.account.repository.AccountRepository;
 import com.lkj.crypto_exchange.account.repository.LedgerEntryRepository;
+import com.lkj.crypto_exchange.account.service.AccountService;
 import com.lkj.crypto_exchange.asset.Asset;
 import com.lkj.crypto_exchange.auth.repository.RefreshTokenRepository;
 import com.lkj.crypto_exchange.auth.repository.UserRepository;
 import com.lkj.crypto_exchange.auth.web.LoginRequest;
 import com.lkj.crypto_exchange.auth.web.SignupRequest;
 import com.lkj.crypto_exchange.auth.web.TokenResponse;
+import java.math.BigDecimal;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +41,9 @@ class AccountIntegrationTest {
 
 	@Autowired
 	private ObjectMapper objectMapper;
+
+	@Autowired
+	private AccountService accountService;
 
 	@Autowired
 	private AccountRepository accountRepository;
@@ -151,6 +157,53 @@ class AccountIntegrationTest {
 
 		assertThat(usdtAccount("alice@example.com").getAvailable()).isEqualByComparingTo("1000");
 		assertThat(usdtAccount("bob@example.com").getAvailable()).isEqualByComparingTo("30");
+	}
+
+	@Test
+	void getBalances_withoutAnyAccount_returnsZerosAndCreatesNoAccount() throws Exception {
+		String token = signupAndLogin("alice@example.com");
+
+		getBalances(token)
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.length()").value(2))
+			.andExpect(jsonPath("$[0].asset").value("USDT"))
+			.andExpect(jsonPath("$[0].available").value("0.00000000"))
+			.andExpect(jsonPath("$[0].locked").value("0.00000000"))
+			.andExpect(jsonPath("$[1].asset").value("BTC"))
+			.andExpect(jsonPath("$[1].available").value("0.00000000"))
+			.andExpect(jsonPath("$[1].locked").value("0.00000000"));
+
+		assertNothingSaved();
+	}
+
+	@Test
+	void getBalances_showsAvailableAndLockedOfOwnAccountsOnly() throws Exception {
+		String aliceToken = signupAndLogin("alice@example.com");
+		signupAndLogin("bob@example.com");
+		accountService.deposit(userId("alice@example.com"), Asset.USDT, new BigDecimal("1000"));
+		accountService.lock(userId("alice@example.com"), Asset.USDT, new BigDecimal("300"), 1L);
+		accountService.deposit(userId("bob@example.com"), Asset.BTC, new BigDecimal("5"));
+
+		getBalances(aliceToken)
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.length()").value(2))
+			.andExpect(jsonPath("$[0].asset").value("USDT"))
+			.andExpect(jsonPath("$[0].available").value("700.00000000"))
+			.andExpect(jsonPath("$[0].locked").value("300.00000000"))
+			.andExpect(jsonPath("$[1].asset").value("BTC"))
+			.andExpect(jsonPath("$[1].available").value("0.00000000"));
+	}
+
+	@Test
+	void getBalances_withoutToken_returns401() throws Exception {
+		mockMvc.perform(get("/api/v1/accounts"))
+			.andExpect(status().isUnauthorized())
+			.andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+	}
+
+	private ResultActions getBalances(String token) throws Exception {
+		return mockMvc.perform(get("/api/v1/accounts")
+			.header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
 	}
 
 	private ResultActions deposit(String token, String body) throws Exception {

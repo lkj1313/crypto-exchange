@@ -12,6 +12,7 @@ import com.lkj.crypto_exchange.common.error.ErrorCode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,6 +33,18 @@ public class AccountService {
 	private final LedgerEntryRepository ledgerEntryRepository;
 	private final AccountProvisioner accountProvisioner;
 	private final TransactionTemplate transactionTemplate;
+
+	@Transactional(readOnly = true)
+	public List<BalanceResult> getBalances(Long userId) {
+		Map<Asset, Account> accounts = accountRepository.findAllByUserId(userId).stream()
+			.collect(Collectors.toMap(Account::getAsset, Function.identity()));
+
+		return Arrays.stream(Asset.values())
+			.map(asset -> accounts.containsKey(asset)
+				? BalanceResult.from(accounts.get(asset))
+				: BalanceResult.empty(asset))
+			.toList();
+	}
 
 	public BalanceResult deposit(Long userId, Asset asset, BigDecimal amount) {
 		if (userId == null) {
@@ -260,6 +273,11 @@ public class AccountService {
 				account.getAvailable(),
 				account.getLocked()
 			);
+		}
+
+		// 아직 계좌가 없는 자산의 잔고. 계좌가 없으므로 accountId는 null이다.
+		static BalanceResult empty(Asset asset) {
+			return new BalanceResult(null, asset, ZERO, ZERO);
 		}
 	}
 }
