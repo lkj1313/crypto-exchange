@@ -12,6 +12,9 @@ import org.springframework.data.repository.query.Param;
 
 public interface OrderRepository extends JpaRepository<Order, Long> {
 
+	@Query("select o.market from Order o where o.id = :orderId and o.userId = :userId")
+	Optional<Market> findMarketByIdAndUserId(@Param("orderId") Long orderId, @Param("userId") Long userId);
+
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select o from Order o where o.id = :orderId and o.userId = :userId")
 	Optional<Order> findByIdAndUserIdForUpdate(@Param("orderId") Long orderId, @Param("userId") Long userId);

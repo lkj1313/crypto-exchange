@@ -11,7 +11,6 @@ import com.lkj.crypto_exchange.account.entity.LedgerRefType;
 import com.lkj.crypto_exchange.account.repository.AccountRepository;
 import com.lkj.crypto_exchange.account.repository.LedgerEntryRepository;
 import com.lkj.crypto_exchange.account.service.AccountService;
-import com.lkj.crypto_exchange.account.service.TradeSettlementCommand;
 import com.lkj.crypto_exchange.asset.Asset;
 import com.lkj.crypto_exchange.auth.entity.User;
 import com.lkj.crypto_exchange.auth.repository.RefreshTokenRepository;
@@ -24,6 +23,7 @@ import com.lkj.crypto_exchange.order.entity.OrderStatus;
 import com.lkj.crypto_exchange.order.repository.OrderRepository;
 import com.lkj.crypto_exchange.order.service.OrderService;
 import com.lkj.crypto_exchange.order.service.OrderService.OrderResult;
+import com.lkj.crypto_exchange.trade.repository.TradeRepository;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +51,9 @@ class OrderServiceTest {
 	private AccountService accountService;
 
 	@Autowired
+	private TradeRepository tradeRepository;
+
+	@Autowired
 	private OrderRepository orderRepository;
 
 	@Autowired
@@ -72,6 +75,7 @@ class OrderServiceTest {
 	@BeforeEach
 	@AfterEach
 	void cleanUp() {
+		tradeRepository.deleteAllInBatch();
 		orderRepository.deleteAllInBatch();
 		ledgerEntryRepository.deleteAllInBatch();
 		accountRepository.deleteAllInBatch();
@@ -185,7 +189,6 @@ class OrderServiceTest {
 		accountService.deposit(sellerId, Asset.BTC, new BigDecimal("0.6"));
 		Long orderId = place(buyerId, OrderSide.BUY, "100", "1").orderId();
 		place(sellerId, OrderSide.SELL, "100", "0.6");
-		fill(orderId, buyerId, sellerId, "0.6", "0.4");
 
 		OrderResult result = orderService.cancel(buyerId, orderId);
 
@@ -260,15 +263,6 @@ class OrderServiceTest {
 			}
 			return failures;
 		}
-	}
-
-	// 체결 기능이 아직 없어서 돈은 정산으로 옮기고 남은 수량은 직접 줄인다.
-	private void fill(Long orderId, Long buyerId, Long sellerId, String filled, String remaining) {
-		BigDecimal price = new BigDecimal("100");
-		accountService.settleTrade(new TradeSettlementCommand(
-			1L, buyerId, sellerId, Asset.BTC, Asset.USDT, price, price, new BigDecimal(filled)));
-		jdbcTemplate.update(
-			"UPDATE orders SET remaining_quantity = ? WHERE id = ?", new BigDecimal(remaining), orderId);
 	}
 
 	private void assertCancelFails(Long userId, Long orderId, ErrorCode expected) {

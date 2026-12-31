@@ -80,6 +80,23 @@ public class Order {
 		);
 	}
 
+	/** 체결된 만큼 남은 수량을 줄인다. 다 채워지면 주문이 끝난다. */
+	public void fill(BigDecimal filledQuantity) {
+		if (status != OrderStatus.OPEN) {
+			throw new IllegalStateException("체결할 수 없는 주문입니다. orderId=" + id + ", status=" + status);
+		}
+		if (filledQuantity.signum() <= 0 || filledQuantity.compareTo(remainingQuantity) > 0) {
+			throw new IllegalStateException(
+				"체결 수량이 올바르지 않습니다. orderId=" + id
+					+ ", filled=" + filledQuantity + ", remaining=" + remainingQuantity
+			);
+		}
+		this.remainingQuantity = remainingQuantity.subtract(filledQuantity);
+		if (remainingQuantity.signum() == 0) {
+			this.status = OrderStatus.FILLED;
+		}
+	}
+
 	/** 남은 수량은 그대로 둔다. 취소될 때 얼마나 체결되지 않았는지 알 수 있어야 하기 때문이다. */
 	public void cancel() {
 		if (status != OrderStatus.OPEN) {
