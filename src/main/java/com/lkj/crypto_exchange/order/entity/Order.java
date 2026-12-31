@@ -1,6 +1,9 @@
 package com.lkj.crypto_exchange.order.entity;
 
 import com.lkj.crypto_exchange.account.entity.Account;
+import com.lkj.crypto_exchange.asset.Asset;
+import com.lkj.crypto_exchange.common.error.BusinessException;
+import com.lkj.crypto_exchange.common.error.ErrorCode;
 import com.lkj.crypto_exchange.market.Market;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -75,5 +78,23 @@ public class Order {
 			price.setScale(Account.AMOUNT_SCALE, RoundingMode.UNNECESSARY),
 			quantity.setScale(Account.AMOUNT_SCALE, RoundingMode.UNNECESSARY)
 		);
+	}
+
+	/** 남은 수량은 그대로 둔다. 취소될 때 얼마나 체결되지 않았는지 알 수 있어야 하기 때문이다. */
+	public void cancel() {
+		if (status != OrderStatus.OPEN) {
+			throw new BusinessException(ErrorCode.ORDER_NOT_OPEN);
+		}
+		this.status = OrderStatus.CANCELED;
+	}
+
+	/** 이 주문 때문에 묶어 둘 자산. 살 때는 낼 돈(결제 자산), 팔 때는 팔 물건(기준 자산)이다. */
+	public Asset getLockedAsset() {
+		return side == OrderSide.BUY ? market.getQuoteAsset() : market.getBaseAsset();
+	}
+
+	/** 아직 체결되지 않은 수량만큼 묶여 있어야 하는 금액. */
+	public BigDecimal getLockedAmount() {
+		return side == OrderSide.BUY ? price.multiply(remainingQuantity) : remainingQuantity;
 	}
 }
