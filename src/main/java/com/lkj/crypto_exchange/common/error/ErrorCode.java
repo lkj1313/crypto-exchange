@@ -21,7 +21,11 @@ public enum ErrorCode {
 	USER_NOT_FOUND(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다."),
 
 	// Account
-	INSUFFICIENT_BALANCE(HttpStatus.BAD_REQUEST, "가용 잔고가 부족합니다.");
+	INSUFFICIENT_BALANCE(HttpStatus.BAD_REQUEST, "가용 잔고가 부족합니다."),
+
+	// Order
+	ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "주문을 찾을 수 없습니다."),
+	ORDER_NOT_OPEN(HttpStatus.CONFLICT, "이미 체결되었거나 취소된 주문입니다.");
 
 	private final HttpStatus status;
 	private final String message;
