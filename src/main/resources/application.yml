@@ -7,6 +7,12 @@ spring:
     username: exchange
     password: exchange1234
 
+  # 이넘 자리에 0, 1 같은 숫자가 오면 순서로 해석해 BUY, SELL로 받아들이므로 거절한다.
+  jackson:
+    datatype:
+      enum:
+        fail-on-numbers-for-enums: true
+
   jpa:
     open-in-view: false
     hibernate:
