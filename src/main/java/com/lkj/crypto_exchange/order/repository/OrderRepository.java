@@ -1,7 +1,9 @@
 package com.lkj.crypto_exchange.order.repository;
 
+import com.lkj.crypto_exchange.market.Market;
 import com.lkj.crypto_exchange.order.entity.Order;
 import jakarta.persistence.LockModeType;
+import java.math.BigDecimal;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -10,7 +12,46 @@ import org.springframework.data.repository.query.Param;
 
 public interface OrderRepository extends JpaRepository<Order, Long> {
 
+	@Query("select o.market from Order o where o.id = :orderId and o.userId = :userId")
+	Optional<Market> findMarketByIdAndUserId(@Param("orderId") Long orderId, @Param("userId") Long userId);
+
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select o from Order o where o.id = :orderId and o.userId = :userId")
 	Optional<Order> findByIdAndUserIdForUpdate(@Param("orderId") Long orderId, @Param("userId") Long userId);
+
+	/** price 이하로 파는 남의 주문 중 가장 싼 것. 가격이 같으면 먼저 들어온 것을 고른다. */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("""
+		select o from Order o
+		where o.market = :market
+		  and o.side = SELL
+		  and o.status = OPEN
+		  and o.price <= :price
+		  and o.userId <> :userId
+		order by o.price asc, o.id asc
+		limit 1
+		""")
+	Optional<Order> findBestSellOrderForUpdate(
+		@Param("market") Market market,
+		@Param("price") BigDecimal price,
+		@Param("userId") Long userId
+	);
+
+	/** price 이상으로 사는 남의 주문 중 가장 비싼 것. 가격이 같으면 먼저 들어온 것을 고른다. */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("""
+		select o from Order o
+		where o.market = :market
+		  and o.side = BUY
+		  and o.status = OPEN
+		  and o.price >= :price
+		  and o.userId <> :userId
+		order by o.price desc, o.id asc
+		limit 1
+		""")
+	Optional<Order> findBestBuyOrderForUpdate(
+		@Param("market") Market market,
+		@Param("price") BigDecimal price,
+		@Param("userId") Long userId
+	);
 }

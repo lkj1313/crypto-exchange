@@ -17,7 +17,7 @@ public class AccountProvisioner {
 	@Transactional
 	public Long createIfAbsentAndGetId(Long userId, Asset asset) {
 		accountRepository.insertIgnoreIfAbsent(userId, asset.name());
-		return accountRepository.findIdByUserIdAndAsset(userId, asset)
+		return accountRepository.findIdByUserIdAndAssetForShare(userId, asset.name())
 			.orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 	}
 }

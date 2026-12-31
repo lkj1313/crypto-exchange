@@ -26,6 +26,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -38,6 +39,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -57,6 +59,9 @@ class AccountServiceTest {
 
 	@Autowired
 	private UserRepository userRepository;
+
+	@Autowired
+	private TransactionTemplate transactionTemplate;
 
 	// 계좌가 남아 있으면 다른 테스트가 users를 지울 때 FK 오류가 나므로 끝난 뒤에도 비운다.
 	@BeforeEach
@@ -302,6 +307,28 @@ class AccountServiceTest {
 			}
 			return failures;
 		}
+	}
+
+	@Test
+	void settleTrade_accountCreatedByAnotherRequestMeanwhile_isUsed() {
+		Long buyerId = createUser("buyer@example.com");
+		Long sellerId = createUser("seller@example.com");
+		depositAndLock(buyerId, Asset.USDT, "100", 1L);
+		depositAndLock(sellerId, Asset.BTC, "1", 2L);
+
+		transactionTemplate.executeWithoutResult(status -> {
+			assertThat(accountRepository.findIdByUserIdAndAsset(buyerId, Asset.BTC)).isEmpty();
+			CompletableFuture
+				.runAsync(() -> accountService.deposit(buyerId, Asset.BTC, new BigDecimal("5")))
+				.orTimeout(10, TimeUnit.SECONDS)
+				.join();
+			accountService.settleTrade(new TradeSettlementCommand(
+				1L, buyerId, sellerId, Asset.BTC, Asset.USDT,
+				new BigDecimal("100"), new BigDecimal("100"), BigDecimal.ONE));
+		});
+
+		assertThat(accountRepository.findByUserIdAndAsset(buyerId, Asset.BTC).orElseThrow().getAvailable())
+			.isEqualByComparingTo("6");
 	}
 
 	@Test

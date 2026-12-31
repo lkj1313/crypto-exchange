@@ -16,6 +16,7 @@ import com.lkj.crypto_exchange.auth.web.LoginRequest;
 import com.lkj.crypto_exchange.auth.web.SignupRequest;
 import com.lkj.crypto_exchange.auth.web.TokenResponse;
 import com.lkj.crypto_exchange.order.repository.OrderRepository;
+import com.lkj.crypto_exchange.trade.repository.TradeRepository;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,6 +53,9 @@ class OrderIntegrationTest {
 	private AccountService accountService;
 
 	@Autowired
+	private TradeRepository tradeRepository;
+
+	@Autowired
 	private OrderRepository orderRepository;
 
 	@Autowired
@@ -70,6 +74,7 @@ class OrderIntegrationTest {
 	@BeforeEach
 	@AfterEach
 	void cleanUp() {
+		tradeRepository.deleteAllInBatch();
 		orderRepository.deleteAllInBatch();
 		ledgerEntryRepository.deleteAllInBatch();
 		accountRepository.deleteAllInBatch();
@@ -95,6 +100,23 @@ class OrderIntegrationTest {
 		assertThat(orderRepository.findAll()).singleElement()
 			.satisfies(order -> assertThat(order.getUserId()).isEqualTo(userId("alice@example.com")));
 		assertUsdt("alice@example.com", "50", "100");
+	}
+
+	@Test
+	void place_withMatchingCounterOrder_returnsFilledOrder() throws Exception {
+		String aliceToken = signupAndDeposit("alice@example.com", "150");
+		String bobToken = signupAndDeposit("bob@example.com", "1");
+		accountService.deposit(userId("bob@example.com"), Asset.BTC, BigDecimal.ONE);
+		placeAndGetId(aliceToken);
+
+		place(bobToken, """
+			{"market": "BTC_USDT", "side": "SELL", "price": 100, "quantity": 1}""")
+			.andExpect(status().isCreated())
+			.andExpect(jsonPath("$.status").value("FILLED"))
+			.andExpect(jsonPath("$.remainingQuantity").value("0.00000000"));
+
+		assertUsdt("alice@example.com", "50", "0");
+		assertUsdt("bob@example.com", "101", "0");
 	}
 
 	@Test
