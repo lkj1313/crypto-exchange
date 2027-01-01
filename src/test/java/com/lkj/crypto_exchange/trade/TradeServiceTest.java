@@ -29,6 +29,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 @SpringBootTest
@@ -61,6 +62,9 @@ class TradeServiceTest {
 
 	@Autowired
 	private UserRepository userRepository;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
 
 	// 체결·주문이 남아 있으면 다른 테스트가 users를 지울 때 FK 오류가 나므로 끝난 뒤에도 비운다.
 	@BeforeEach
@@ -157,6 +161,45 @@ class TradeServiceTest {
 		assertThat(page.nextCursor()).isNull();
 	}
 
+	@Test
+	void getRecentTrades_returnsEveryonesTradesNewestFirst() {
+		Long alice = createUser("alice", Asset.USDT, "1000");
+		Long bob = createUser("bob", Asset.USDT, "1000");
+		Long carol = createUser("carol", Asset.BTC, "3");
+		place(carol, OrderSide.SELL, "100", "1");
+		place(alice, OrderSide.BUY, "100", "1");
+		place(carol, OrderSide.SELL, "103", "1");
+		place(bob, OrderSide.BUY, "103", "1");
+		place(alice, OrderSide.BUY, "99", "1");
+		place(carol, OrderSide.SELL, "99", "0.5");
+
+		assertThat(summaries(tradeService.getRecentTrades(Market.BTC_USDT)))
+			.containsExactly("99 x 0.5", "103 x 1", "100 x 1");
+	}
+
+	@Test
+	void getRecentTrades_returnsOnlyLatestTwenty() {
+		Long seller = createUser("seller", Asset.BTC, "21");
+		Long buyer = createUser("buyer", Asset.USDT, "21");
+		place(seller, OrderSide.SELL, "1", "21");
+		buyOneByOne(buyer, 21);
+
+		assertThat(tradeService.getRecentTrades(Market.BTC_USDT)).extracting(TradeResult::tradeId)
+			.containsExactlyElementsOf(findAllTradeIdsNewestFirst().subList(0, 20));
+	}
+
+	// 아직 마켓이 하나뿐이라 다른 마켓의 거래는 DB에서 직접 바꿔 만든다.
+	@Test
+	void getRecentTrades_excludesOtherMarkets() {
+		Long seller = createUser("seller", Asset.BTC, "1");
+		Long buyer = createUser("buyer", Asset.USDT, "1");
+		place(seller, OrderSide.SELL, "1", "1");
+		buyOneByOne(buyer, 1);
+		jdbcTemplate.update("UPDATE trades SET market = 'ETH_USDT'");
+
+		assertThat(tradeService.getRecentTrades(Market.BTC_USDT)).isEmpty();
+	}
+
 	private void assertOrderNotFound(Long userId, Long orderId) {
 		assertThatThrownBy(() -> tradeService.getTrades(userId, orderId, null))
 			.isInstanceOfSatisfying(BusinessException.class,
@@ -164,7 +207,11 @@ class TradeServiceTest {
 	}
 
 	private List<String> summaries(TradePageResult page) {
-		return page.trades().stream()
+		return summaries(page.trades());
+	}
+
+	private List<String> summaries(List<TradeResult> trades) {
+		return trades.stream()
 			.map(trade -> plain(trade.price()) + " x " + plain(trade.quantity()))
 			.toList();
 	}

@@ -60,4 +60,28 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 		@Param("price") BigDecimal price,
 		@Param("userId") Long userId
 	);
+
+	/** 파는 주문을 가격별로 묶어 싼 가격부터 보여준다. */
+	@Query("""
+		select new com.lkj.crypto_exchange.order.repository.PriceLevel(o.price, sum(o.remainingQuantity))
+		from Order o
+		where o.market = :market
+		  and o.side = SELL
+		  and o.status = OPEN
+		group by o.price
+		order by o.price asc
+		""")
+	List<PriceLevel> findSellLevels(@Param("market") Market market, Limit limit);
+
+	/** 사는 주문을 가격별로 묶어 비싼 가격부터 보여준다. */
+	@Query("""
+		select new com.lkj.crypto_exchange.order.repository.PriceLevel(o.price, sum(o.remainingQuantity))
+		from Order o
+		where o.market = :market
+		  and o.side = BUY
+		  and o.status = OPEN
+		group by o.price
+		order by o.price desc
+		""")
+	List<PriceLevel> findBuyLevels(@Param("market") Market market, Limit limit);
 }

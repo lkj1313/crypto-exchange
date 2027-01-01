@@ -151,8 +151,38 @@ class TradeIntegrationTest {
 	}
 
 	@Test
-	void getTrades_withoutToken_returns401() throws Exception {
+	void getRecentTrades_showsOthersTradesWithoutTheirInfo() throws Exception {
+		signupAndDeposit("alice@example.com", Asset.USDT, "102");
+		signupAndDeposit("bob@example.com", Asset.BTC, "1");
+		String carolToken = signupAndDeposit("carol@example.com", Asset.USDT, "1");
+		place("bob@example.com", OrderSide.SELL, "100", "0.4");
+		place("alice@example.com", OrderSide.BUY, "102", "1");
+
+		MvcResult result = getRecentTrades(carolToken, "BTC_USDT")
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.length()").value(1))
+			.andExpect(jsonPath("$[0].price").value("100.00000000"))
+			.andExpect(jsonPath("$[0].quantity").value("0.40000000"))
+			.andReturn();
+
+		assertThat(readBody(result).get(0).propertyNames())
+			.containsExactlyInAnyOrder("tradeId", "price", "quantity", "createdAt");
+	}
+
+	@Test
+	void getRecentTrades_unknownMarket_returns400() throws Exception {
+		String token = signupAndDeposit("alice@example.com", Asset.USDT, "100");
+
+		getRecentTrades(token, "ETH_USDT")
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.fieldErrors[0].field").value("market"));
+	}
+
+	@Test
+	void withoutToken_returns401() throws Exception {
 		mockMvc.perform(get("/api/v1/orders/1/trades"))
+			.andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/v1/markets/BTC_USDT/trades"))
 			.andExpect(status().isUnauthorized());
 	}
 
@@ -163,6 +193,11 @@ class TradeIntegrationTest {
 			request.param("cursor", cursor);
 		}
 		return mockMvc.perform(request);
+	}
+
+	private ResultActions getRecentTrades(String token, String market) throws Exception {
+		return mockMvc.perform(get("/api/v1/markets/{market}/trades", market)
+			.header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
 	}
 
 	private JsonNode readBody(MvcResult result) throws Exception {
