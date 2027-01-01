@@ -16,6 +16,8 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
 	List<Order> findByUserIdAndIdLessThanOrderByIdDesc(Long userId, Long cursor, Limit limit);
 
+	Optional<Order> findByIdAndUserId(Long orderId, Long userId);
+
 	@Query("select o.market from Order o where o.id = :orderId and o.userId = :userId")
 	Optional<Market> findMarketByIdAndUserId(@Param("orderId") Long orderId, @Param("userId") Long userId);
 
