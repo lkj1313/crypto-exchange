@@ -2,6 +2,7 @@ package com.lkj.crypto_exchange.trade.service;
 
 import com.lkj.crypto_exchange.common.error.BusinessException;
 import com.lkj.crypto_exchange.common.error.ErrorCode;
+import com.lkj.crypto_exchange.market.Market;
 import com.lkj.crypto_exchange.order.entity.Order;
 import com.lkj.crypto_exchange.order.entity.OrderSide;
 import com.lkj.crypto_exchange.order.repository.OrderRepository;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class TradeService {
 
 	private static final int TRADE_PAGE_SIZE = 20;
+	private static final Limit RECENT_TRADE_LIMIT = Limit.of(20);
 
 	private final OrderRepository orderRepository;
 	private final TradeRepository tradeRepository;
@@ -41,6 +43,14 @@ public class TradeService {
 		List<Trade> trades = hasNext ? found.subList(0, TRADE_PAGE_SIZE) : found;
 		Long nextCursor = hasNext ? trades.getLast().getId() : null;
 		return new TradePageResult(trades.stream().map(TradeResult::from).toList(), nextCursor);
+	}
+
+	/** 누구의 거래인지와 상관없이 그 마켓의 최근 거래를 보여준다. 맨 앞의 가격이 현재가다. */
+	@Transactional(readOnly = true)
+	public List<TradeResult> getRecentTrades(Market market) {
+		return tradeRepository.findByMarketOrderByIdDesc(market, RECENT_TRADE_LIMIT).stream()
+			.map(TradeResult::from)
+			.toList();
 	}
 
 	private List<Trade> findTrades(Order order, long before, Limit limit) {
