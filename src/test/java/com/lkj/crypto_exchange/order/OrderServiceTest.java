@@ -22,6 +22,7 @@ import com.lkj.crypto_exchange.order.entity.OrderSide;
 import com.lkj.crypto_exchange.order.entity.OrderStatus;
 import com.lkj.crypto_exchange.order.repository.OrderRepository;
 import com.lkj.crypto_exchange.order.service.OrderService;
+import com.lkj.crypto_exchange.order.service.OrderService.OrderPageResult;
 import com.lkj.crypto_exchange.order.service.OrderService.OrderResult;
 import com.lkj.crypto_exchange.trade.repository.TradeRepository;
 import java.math.BigDecimal;
@@ -240,6 +241,84 @@ class OrderServiceTest {
 			assertThat(failure).isInstanceOfSatisfying(BusinessException.class,
 				e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.ORDER_NOT_OPEN)));
 		assertBalance(userId, Asset.USDT, "100", "100");
+	}
+
+	@Test
+	void getOrders_returnsOnlyMyOrdersNewestFirst() {
+		Long aliceId = createUser("alice@example.com");
+		Long bobId = createUser("bob@example.com");
+		accountService.deposit(aliceId, Asset.USDT, new BigDecimal("300"));
+		accountService.deposit(bobId, Asset.BTC, new BigDecimal("2"));
+		Long filledId = place(aliceId, OrderSide.BUY, "100", "1").orderId();
+		Long bobSellId = place(bobId, OrderSide.SELL, "100", "1").orderId();
+		Long canceledId = place(aliceId, OrderSide.BUY, "50", "1").orderId();
+		orderService.cancel(aliceId, canceledId);
+		Long bobWaitingId = place(bobId, OrderSide.SELL, "200", "1").orderId();
+		Long openId = place(aliceId, OrderSide.BUY, "50", "1").orderId();
+
+		OrderPageResult page = orderService.getOrders(aliceId, null);
+
+		assertThat(orderIds(page)).containsExactly(openId, canceledId, filledId);
+		assertThat(page.orders()).extracting(OrderResult::status)
+			.containsExactly(OrderStatus.OPEN, OrderStatus.CANCELED, OrderStatus.FILLED);
+		assertThat(page.nextCursor()).isNull();
+		assertThat(orderIds(orderService.getOrders(bobId, null))).containsExactly(bobWaitingId, bobSellId);
+		assertThat(orderIds(orderService.getOrders(aliceId, bobWaitingId))).containsExactly(canceledId, filledId);
+	}
+
+	// 주문은 내역과 달리 조회하는 도중에도 상태가 바뀐다.
+	@Test
+	void getOrders_changesWhileReading_doesNotRepeatOrSkip() {
+		Long userId = createUser("trader@example.com");
+		accountService.deposit(userId, Asset.USDT, new BigDecimal("1000"));
+		List<Long> newestFirst = placeOrders(userId, 45).reversed();
+
+		OrderPageResult first = orderService.getOrders(userId, null);
+		place(userId, OrderSide.BUY, "1", "1");
+		orderService.cancel(userId, newestFirst.get(19));
+		orderService.cancel(userId, newestFirst.get(20));
+		OrderPageResult second = orderService.getOrders(userId, first.nextCursor());
+		OrderPageResult third = orderService.getOrders(userId, second.nextCursor());
+
+		assertThat(orderIds(first)).containsExactlyElementsOf(newestFirst.subList(0, 20));
+		assertThat(orderIds(second)).containsExactlyElementsOf(newestFirst.subList(20, 40));
+		assertThat(orderIds(third)).containsExactlyElementsOf(newestFirst.subList(40, 45));
+		assertThat(second.orders().getFirst().status()).isEqualTo(OrderStatus.CANCELED);
+		assertThat(third.nextCursor()).isNull();
+	}
+
+	@Test
+	void getOrders_exactlyOnePage_hasNoNextCursor() {
+		Long userId = createUser("trader@example.com");
+		accountService.deposit(userId, Asset.USDT, new BigDecimal("1000"));
+		placeOrders(userId, 20);
+
+		OrderPageResult page = orderService.getOrders(userId, null);
+
+		assertThat(page.orders()).hasSize(20);
+		assertThat(page.nextCursor()).isNull();
+	}
+
+	@Test
+	void getOrders_withoutOrders_returnsEmpty() {
+		Long userId = createUser("trader@example.com");
+
+		OrderPageResult page = orderService.getOrders(userId, null);
+
+		assertThat(page.orders()).isEmpty();
+		assertThat(page.nextCursor()).isNull();
+	}
+
+	private List<Long> placeOrders(Long userId, int count) {
+		List<Long> orderIds = new ArrayList<>();
+		for (int i = 0; i < count; i++) {
+			orderIds.add(place(userId, OrderSide.BUY, "1", "1").orderId());
+		}
+		return orderIds;
+	}
+
+	private List<Long> orderIds(OrderPageResult page) {
+		return page.orders().stream().map(OrderResult::orderId).toList();
 	}
 
 	private List<Throwable> runConcurrently(int count, Runnable task) throws Exception {

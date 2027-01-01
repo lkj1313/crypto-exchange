@@ -4,13 +4,19 @@ import com.lkj.crypto_exchange.market.Market;
 import com.lkj.crypto_exchange.order.entity.Order;
 import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface OrderRepository extends JpaRepository<Order, Long> {
+
+	List<Order> findByUserIdAndIdLessThanOrderByIdDesc(Long userId, Long cursor, Limit limit);
+
+	Optional<Order> findByIdAndUserId(Long orderId, Long userId);
 
 	@Query("select o.market from Order o where o.id = :orderId and o.userId = :userId")
 	Optional<Market> findMarketByIdAndUserId(@Param("orderId") Long orderId, @Param("userId") Long userId);

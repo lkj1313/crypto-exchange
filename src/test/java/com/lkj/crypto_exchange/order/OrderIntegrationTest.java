@@ -1,6 +1,7 @@
 package com.lkj.crypto_exchange.order;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -33,6 +34,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
@@ -224,10 +226,68 @@ class OrderIntegrationTest {
 	}
 
 	@Test
+	void getOrders_returnsMyOrdersNewestFirst() throws Exception {
+		String aliceToken = signupAndDeposit("alice@example.com", "250");
+		String bobToken = signupAndDeposit("bob@example.com", "100");
+		long firstId = placeAndGetId(aliceToken);
+		placeAndGetId(bobToken);
+		long secondId = placeAndGetId(aliceToken);
+		cancel(aliceToken, firstId).andExpect(status().isOk());
+
+		getOrders(aliceToken, null)
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.orders.length()").value(2))
+			.andExpect(jsonPath("$.orders[0].orderId").value(secondId))
+			.andExpect(jsonPath("$.orders[0].market").value("BTC_USDT"))
+			.andExpect(jsonPath("$.orders[0].side").value("BUY"))
+			.andExpect(jsonPath("$.orders[0].price").value("100.00000000"))
+			.andExpect(jsonPath("$.orders[0].quantity").value("1.00000000"))
+			.andExpect(jsonPath("$.orders[0].remainingQuantity").value("1.00000000"))
+			.andExpect(jsonPath("$.orders[0].status").value("OPEN"))
+			.andExpect(jsonPath("$.orders[0].createdAt").isNotEmpty())
+			.andExpect(jsonPath("$.orders[1].orderId").value(firstId))
+			.andExpect(jsonPath("$.orders[1].status").value("CANCELED"))
+			.andExpect(jsonPath("$.nextCursor").isEmpty());
+	}
+
+	@Test
+	void getOrders_withNextCursor_returnsFollowingPage() throws Exception {
+		String token = signupAndDeposit("alice@example.com", "2100");
+		long oldestId = placeAndGetId(token);
+		for (int i = 0; i < 20; i++) {
+			placeAndGetId(token);
+		}
+
+		MvcResult first = getOrders(token, null)
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.orders.length()").value(20))
+			.andExpect(jsonPath("$.nextCursor").isNumber())
+			.andReturn();
+		String nextCursor = objectMapper.readTree(first.getResponse().getContentAsString()).get("nextCursor").toString();
+
+		getOrders(token, nextCursor)
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.orders.length()").value(1))
+			.andExpect(jsonPath("$.orders[0].orderId").value(oldestId))
+			.andExpect(jsonPath("$.nextCursor").isEmpty());
+	}
+
+	@Test
+	void getOrders_nonNumericCursor_returns400() throws Exception {
+		String token = signupAndDeposit("alice@example.com", "150");
+
+		getOrders(token, "abc")
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.fieldErrors[0].field").value("cursor"));
+	}
+
+	@Test
 	void withoutToken_returns401() throws Exception {
 		mockMvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(BUY_ONE_AT_100))
 			.andExpect(status().isUnauthorized());
 		mockMvc.perform(post("/api/v1/orders/1/cancel"))
+			.andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/v1/orders"))
 			.andExpect(status().isUnauthorized());
 
 		assertThat(orderRepository.count()).isZero();
@@ -248,6 +308,15 @@ class OrderIntegrationTest {
 	private ResultActions cancel(String token, Object orderId) throws Exception {
 		return mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", orderId)
 			.header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
+	}
+
+	private ResultActions getOrders(String token, String cursor) throws Exception {
+		MockHttpServletRequestBuilder request = get("/api/v1/orders")
+			.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+		if (cursor != null) {
+			request.param("cursor", cursor);
+		}
+		return mockMvc.perform(request);
 	}
 
 	private void assertNoOrderAndNothingLocked(String available) {
