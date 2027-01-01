@@ -282,12 +282,42 @@ class OrderIntegrationTest {
 	}
 
 	@Test
+	void getOrderBook_returnsPricesAndQuantitiesOnly() throws Exception {
+		String aliceToken = signupAndDeposit("alice@example.com", "250");
+		String bobToken = signupAndDeposit("bob@example.com", "100");
+		placeAndGetId(aliceToken);
+		placeAndGetId(aliceToken);
+
+		MvcResult result = getOrderBook(bobToken, "BTC_USDT")
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.sells").isEmpty())
+			.andExpect(jsonPath("$.buys.length()").value(1))
+			.andExpect(jsonPath("$.buys[0].price").value("100.00000000"))
+			.andExpect(jsonPath("$.buys[0].quantity").value("2.00000000"))
+			.andReturn();
+
+		assertThat(objectMapper.readTree(result.getResponse().getContentAsString()).get("buys").get(0).propertyNames())
+			.containsExactlyInAnyOrder("price", "quantity");
+	}
+
+	@Test
+	void getOrderBook_unknownMarket_returns400() throws Exception {
+		String token = signupAndDeposit("alice@example.com", "150");
+
+		getOrderBook(token, "ETH_USDT")
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.fieldErrors[0].field").value("market"));
+	}
+
+	@Test
 	void withoutToken_returns401() throws Exception {
 		mockMvc.perform(post("/api/v1/orders").contentType(MediaType.APPLICATION_JSON).content(BUY_ONE_AT_100))
 			.andExpect(status().isUnauthorized());
 		mockMvc.perform(post("/api/v1/orders/1/cancel"))
 			.andExpect(status().isUnauthorized());
 		mockMvc.perform(get("/api/v1/orders"))
+			.andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/api/v1/markets/BTC_USDT/order-book"))
 			.andExpect(status().isUnauthorized());
 
 		assertThat(orderRepository.count()).isZero();
@@ -317,6 +347,11 @@ class OrderIntegrationTest {
 			request.param("cursor", cursor);
 		}
 		return mockMvc.perform(request);
+	}
+
+	private ResultActions getOrderBook(String token, String market) throws Exception {
+		return mockMvc.perform(get("/api/v1/markets/{market}/order-book", market)
+			.header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
 	}
 
 	private void assertNoOrderAndNothingLocked(String available) {
